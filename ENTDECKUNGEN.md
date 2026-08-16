@@ -1,0 +1,193 @@
+# Entdeckungen
+
+Verhalten von feratel Deskline und Airbnb, das sich nirgends dokumentiert
+findet und beim Bauen jeweils Zeit gekostet hat. Wer hier weiterarbeitet,
+spart sich damit die Sucherei.
+
+---
+
+## feratel Deskline
+
+### `/GRI/de` ist keine gültige Route
+
+Der Einstieg muss über **`/GRI/de/login`** erfolgen.
+
+`/GRI/de` funktioniert nur *unangemeldet* — dann leitet es zum Login weiter.
+Als OIDC-Rücksprungziel setzt es sich aber auf sich selbst, und diese Route
+existiert in der Anwendung nicht. Ergebnis: erfolgreiche Anmeldung, danach
+ein IIS-404. Sieht wie eine Störung aus, ist aber nur der falsche Einstieg.
+
+Über `/GRI/de/login` landet man auf
+`/GRI/de/visitorregistrationforms/overview`.
+
+### Der PLZ-Dialog löscht Felder
+
+Beim Verlassen des PLZ-Felds öffnet Deskline den Dialog
+`#zipCodeCityCountryModal` mit passenden Land/PLZ/Ort-Kombinationen aus einer
+weltweiten Datenbank. Zwei Dinge daran:
+
+1. Solange er offen ist, **blockiert er jeden weiteren Klick** — Playwright
+   meldet dann „element intercepts pointer events".
+2. Ihn zu schliessen **leert PLZ und Ort wieder**.
+
+Deshalb werden beide Felder nach dem Schliessen erneut gesetzt und
+zurückgelesen. Der Dialog erscheint **verzögert**; eine sofortige Prüfung
+sieht ihn nicht.
+
+### Das Land muss vor der Adresse gesetzt werden
+
+Sonst durchsucht Deskline die PLZ weltweit und liefert entsprechend viele
+Vorschläge.
+
+### Die Landwahl trägt eine Telefonvorwahl ein
+
+Beim Setzen des Landes schreibt Deskline die internationale Vorwahl ins
+Telefonfeld unter „Mehr Details":
+
+```
+Frankreich      → '+33 '
+Großbritannien  → '+44 '
+XX Unbekannt    → ' '        (nur ein Leerzeichen)
+```
+
+Ohne nachfolgende Nummer weist die Validierung das Speichern mit **„Ungültige
+Telefonnummer"** zurück — bei einem Feld, das leer aussieht und nicht einmal
+sichtbar ist. Die Speicherung scheitert dann *stumm*: kein Fehler im Code, nur
+kein neuer Meldeschein.
+
+Lösung: vor dem Speichern alles entfernen, was nur nach Vorwahl aussieht
+(`^\+?\d{0,4}\s*$`). Echte Nummern bleiben stehen.
+
+### `XX Unbekannt` gibt es
+
+Wert `248` im Länder-Auswahlfeld. Ohne diesen Eintrag müsste die
+Automatisierung bei rund 38 % der Buchungen anhalten, weil Airbnb keine
+Herkunft liefert.
+
+### Die Auswahlfelder sind echte `<select>`, aber verborgen
+
+bootstrap-select rendert ein eigenes Widget. Das `<select>` mit der sauberen
+ID (`mainGuestCountryPicker`, `guest0CountryPicker`, …) liegt **daneben**,
+nicht darin — der nächste gemeinsame Vorfahre verbindet beide. Bedient wird
+die sichtbare Liste, damit Angular die Änderung mitbekommt.
+
+### Der Abgabenbetrag entsteht erst beim Speichern
+
+Vorher steht dort `-.--`. Die Kontrolle `Personen × Nächte × 3.50` kann also
+erst danach laufen.
+
+### Feldnamen sind stabil und sprechend
+
+```
+mainGuestArrival · mainGuestPlannedDeparture · mainGuestDeparture
+mainGuestSurname · mainGuestFirstName
+mainGuestZipCode · mainGuestCity · mainGuestStreet · mainGuestBirthday
+guest0Surname · guest0FirstName · …          (durchnummeriert)
+```
+
+### Namensdarstellung ist uneinheitlich
+
+| Ort | Format |
+|---|---|
+| Formular | Nachname \| Vorname |
+| Gästemeldungen-Liste | `Nachname, Vorname` |
+| Gästekarten-Liste | `Vorname, Nachname` |
+| feratel-Kartenmail | `Nachname Vorname` |
+
+Kostet beim Lesen von Screenshots viel Zeit, wenn man es nicht weiss.
+
+### Voranmeldung ≠ Meldung
+
+Auf der Gästemeldungen-Seite steht ausdrücklich: Pre-CheckIns und
+Voranmeldungen sind **keine** Meldung an die Gemeinde. Nur Meldescheine mit
+Nummer werden übermittelt. Deshalb wird immer „Neuer Meldeschein →
+Individualgast" verwendet.
+
+### Störungen sind normal
+
+Deskline war während der Entwicklung mehrfach kurz nicht erreichbar. Der
+Ablauf meldet das erst nach drei Fehlversuchen in Folge; drei Tage Vorlauf
+fangen solche Ausfälle ab.
+
+---
+
+## Airbnb
+
+### Gast-Alias-Adressen gibt es nicht mehr
+
+Seit Oktober 2023 liefert Airbnb keine `…@guest.airbnb.com`-Adressen mehr.
+Karten können also nicht direkt an den Gast geschickt werden; der Umweg über
+eine Airbnb-Nachricht bleibt.
+
+### `X-Template` ist der zuverlässigste Filter
+
+```
+BOOKING_CONFIRMATION_TO_HOST
+ALTERATION_ACCEPTED
+CANCELLATIONS_RESERVATION_CANCELED_BY_GUEST_TO_HOST   (Präfix genügt)
+```
+
+Sprachunabhängig und stabiler als jeder Betreff. Als Rückfallebene dient das
+Muster `hosting/reservations/details/<CODE>` im Nachrichtentext — das
+überlebt jede Weiterleitung.
+
+### Änderungsmails enthalten keine Details
+
+`ALTERATION_ACCEPTED` sagt nur „hat zugestimmt, die Buchung zu ändern". Keine
+neuen Daten, keine neue Personenzahl. Betroffene Buchungen werden deshalb
+markiert und **nicht** automatisch gemeldet.
+
+### Die Bestätigungsmail ist eine Momentaufnahme
+
+Was sich nach der Buchung ändert, steht nirgends. Beobachtet bei einer
+Buchung, deren Mail „1 Erwachsene:r" sagte, während die Oberfläche später
+zwei Gäste zeigte.
+
+### Reisedaten ohne Jahresangabe
+
+`Mi., 12. Aug.` — das Jahr fehlt. Es wird aus dem Maildatum hergeleitet und
+über den **Wochentag** gegengeprüft; zusätzlich muss die Nächtezahl aus der
+Preiszeile (`x 2 Nächte`) zum errechneten Zeitraum passen. Bei 45 echten
+Mails gab es keinen einzigen Widerspruch.
+
+### Die Herkunft fehlt oft
+
+Bei 17 von 45 Buchungen (38 %) enthält die Mail keine Herkunftszeile — und
+die Host-Oberfläche zeigt dann ebenfalls nichts. Das Profilfeld ist
+freiwillig.
+
+Wenn eine Herkunft da ist, steht sie in der Zeile direkt vor
+`Sende <Vorname> eine Nachricht`, entweder als `Stadt, Land` oder nur als
+Land. **US-Adressen nennen den Bundesstaat statt des Landes**
+(`Chicago, Illinois`) — dafür gibt es eine Zuordnungstabelle.
+
+### Vor- und Nachname trennen
+
+`Sende <Vorname> eine Nachricht` verrät Airbnbs eigene Lesart. Damit lassen
+sich auch `士多啤梨 孙`, `Анна Широчкина`, `Majda S M.S Zarour` und
+`Dharsa Vikasini V` sauber trennen — was ein Aufteilen am Leerzeichen nicht
+leisten würde.
+
+### Geschützte Leerzeichen überall
+
+Airbnb setzt ` ` in Beträgen und Zahlen (`x 2 Nächte`). Reguläre
+Ausdrücke mit gewöhnlichem Leerzeichen greifen dort ins Leere.
+
+---
+
+## Betrieb
+
+### Eine Wohnung, keine Überschneidungen
+
+Airbnb vergibt denselben Zeitraum nie zweimal. Überschneiden sich zwei aktive
+Buchungen, wurde eine davon storniert und die Mail dazu fehlt. Aus den
+Buchungszeitpunkten folgt: die **früher gebuchte** ist die stornierte — die
+spätere hätte sonst gar nicht zustande kommen können.
+
+Diese Regel hat im Betrieb zwei stornierte Buchungen korrekt vorhergesagt,
+bevor die passenden Mails vorlagen.
+
+### Weitergeleitete Post landet gern im Spam
+
+Beim Weiterleiten bricht die SPF-Prüfung, und Airbnb setzt `dmarc p=REJECT`.
+Deshalb werden `INBOX` **und** `INBOX.spam` gelesen.

@@ -1,0 +1,12 @@
+# Zugangsdaten
+.env
+
+# Gästedaten und Protokolle - gehören nicht in die Versionsverwaltung
+/daten/
+/screenshots/
+*.eml
+
+# Werkzeuge
+.venv/
+__pycache__/
+*.pyc
