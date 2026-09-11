@@ -73,6 +73,21 @@ def neue_nachrichten(M: imaplib.IMAP4_SSL, ordner: str, letzte_uid: int,
     return (uidvalidity, ergebnis)
 
 
+def hoechste_uid(M: imaplib.IMAP4_SSL, ordner: str) -> int:
+    """Hoechste tatsaechlich vorhandene UID eines Ordners, 0 wenn leer.
+
+    Gegenprobe zum Lesestand: nach einem Abgleich muessen beide gleich sein.
+    Ist hier eine hoehere UID vorhanden, hat der Abruf Post uebersehen.
+    """
+    ok, _ = M.select(ordner, readonly=True)
+    if ok != "OK":
+        return 0
+    ok, ids = M.uid("SEARCH", None, "ALL")
+    if ok != "OK" or not ids or not ids[0]:
+        return 0
+    return max(int(x) for x in ids[0].split())
+
+
 def hole(M: imaplib.IMAP4_SSL, absender: str) -> list[Message]:
     """Alle Nachrichten eines Absenders aus INBOX und Spam-Ordner."""
     nachrichten: list[Message] = []

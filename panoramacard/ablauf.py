@@ -18,7 +18,8 @@ from .kartenmail import lies as lies_karten
 from .laender import deskline_land
 from .nachricht import text as gastnachricht
 from .parser import parse
-from .postfach import AIRBNB, FERATEL, ORDNER, neue_nachrichten, postfach
+from .postfach import (AIRBNB, FERATEL, ORDNER, hoechste_uid,
+                       neue_nachrichten, postfach)
 from .pruefungen import kollidiert
 from .versand import sende
 
@@ -44,7 +45,8 @@ class Bericht:
 # ------------------------------------------------------------------ Postfach
 def mailabgleich(env: dict, db: Ablage, alles: bool = False) -> dict:
     """Liest neue Mails und pflegt die Ablage. Mehrfach ausfuehrbar."""
-    zahl = dict(gelesen=0, neu=0, geaendert=0, storniert=0, karten=0)
+    zahl = dict(gelesen=0, neu=0, geaendert=0, storniert=0, karten=0,
+                uebersprungen=[])
     with postfach(env) as M:
         for ordner in ORDNER:
             letzte, gueltig = (0, None) if alles else db.stand(ordner)
@@ -82,6 +84,16 @@ def mailabgleich(env: dict, db: Ablage, alles: bool = False) -> dict:
                         zahl["karten"] += 1
             if eingang:
                 db.merke_stand(ordner, uidvalidity, hoechste)
+
+            # Wachhund. Nach dem Abgleich muss unser Lesestand die hoechste
+            # vorhandene UID sein. Liegt Post darueber, hat der Abruf sie
+            # uebersehen - und zwar lautlos, ohne Fehlermeldung. Genau so
+            # stand der Abruf im August eine Woche still, waehrend der Lauf
+            # jeden Morgen zufrieden "gelesen 0" meldete.
+            stand, _ = db.stand(ordner)
+            vorhanden = hoechste_uid(M, ordner)
+            if vorhanden > stand:
+                zahl["uebersprungen"].append((ordner, stand, vorhanden))
 
     for row in db.buchungen():
         if not row["blatt_nr"]:
@@ -255,7 +267,19 @@ def benachrichtige(env: dict, db: Ablage, code: str, bericht: Bericht) -> bool:
 def lauf(env: dict, db: Ablage, *, trocken: bool = False,
          vorlauf: int = VORLAUF_TAGE) -> Bericht:
     bericht = Bericht()
-    bericht.gelesen = mailabgleich(env, db)["gelesen"]
+    abgleich = mailabgleich(env, db)
+    bericht.gelesen = abgleich["gelesen"]
+
+    for ordner, stand, vorhanden in abgleich["uebersprungen"]:
+        bericht.problem(
+            f"Postfach steht: {ordner} wird nicht mehr vollstaendig gelesen",
+            f"Im Ordner {ordner} liegt Post oberhalb unseres Lesestands:\n"
+            f"    gelesen bis UID {stand}, vorhanden bis UID {vorhanden}\n\n"
+            "Diese Nachrichten hat der Abruf nicht gesehen. Buchungen, "
+            "Stornos und Gaestekarten daraus fehlen in der Ablage. Ein "
+            "leerer Abruf meldet keinen Fehler, deshalb diese Gegenprobe."
+            "\n\nAlles neu einlesen:\n"
+            "    python tools/sync.py --alles")
 
     # Nachfassen, wo der Meldeschein steht und die Nachricht noch aussteht.
     # Erst nach dem Mailabgleich sind die Kartenlinks da - und vor jedem
