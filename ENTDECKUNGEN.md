@@ -191,3 +191,29 @@ bevor die passenden Mails vorlagen.
 
 Beim Weiterleiten bricht die SPF-Prüfung, und Airbnb setzt `dmarc p=REJECT`.
 Deshalb werden `INBOX` **und** `INBOX.spam` gelesen.
+
+### `UID SEARCH 74:*` sucht nicht nach UIDs
+
+Eine nackte Zahlenmenge ist in IMAP immer eine Menge von **Sequenznummern** —
+auch innerhalb von `UID SEARCH`. Das vorangestellte `UID` bestimmt nur, was
+zurückkommt, nicht wonach gesucht wird. Für eine Suche nach UIDs braucht es
+das Schlüsselwort ein zweites Mal, als Kriterium:
+
+```python
+M.uid("SEARCH", None, "UID", f"{ab}:*")     # richtig
+M.uid("SEARCH", None, f"{ab}:*")            # sucht Sequenznummern
+```
+
+Solange nie eine Mail gelöscht wird, sind UID und Sequenznummer identisch und
+der Fehler bleibt unsichtbar. Danach laufen sie auseinander — im Betrieb um
+genau die Zahl der gelöschten Nachrichten. Sobald die zuletzt gemerkte UID die
+Zahl der Nachrichten im Ordner übersteigt, liefert die Suche **stumm** nichts
+mehr: keine Ausnahme, kein Fehlercode, nur ein leeres Ergebnis. Der Abruf
+steht dann für immer, weil der Suchbeginn nur noch wächst.
+
+Beobachtet am 28.08.2026: 70 Nachrichten, UIDs 6 bis 75 (fünf gelöschte im
+Papierkorb), gemerkte UID 73. Ab `71:*` kam nichts mehr zurück, eine Woche
+lang. Die Gästekarte für Meldeschein 9138511 lag ungelesen im Postfach.
+
+Ein Ordner, der tagelang „nichts Neues" meldet, ist deshalb kein Ruhezeichen,
+sondern verdächtig.

@@ -119,6 +119,24 @@ def verpasste(db: Ablage) -> list:
     return [b for b in db.buchungen() if _offen(b) and b["anreise"] < heute]
 
 
+def nachzufassen(db: Ablage) -> list:
+    """Gemeldet, aber die Gastnachricht steht noch aus.
+
+    Meist wartet hier nur die Kartenmail von feratel. Der Lauf, der den
+    Meldeschein anlegt, gibt ihr fuenf Minuten; braucht sie laenger, faellt
+    die Buchung ohne diesen Nachlauf aus jeder Liste heraus - gemeldet, also
+    nicht mehr faellig, und niemand schaut sie je wieder an.
+
+    Nach der Abreise nicht mehr: die Karte gilt dann nicht mehr, und eine
+    Meldung darueber waere nur noch Rauschen.
+    """
+    heute = date.today().isoformat()
+    return [b for b in db.buchungen()
+            if b["blatt_nr"] and not b["benachrichtigt_am"]
+            and not b["storniert_am"] and not b["ausgeblendet_am"]
+            and b["abreise"] and b["abreise"] >= heute]
+
+
 def _hindernis(db: Ablage, b) -> str | None:
     """Grund, warum diese Buchung NICHT gemeldet werden darf - oder None."""
     if b["geaendert_am"]:
@@ -201,14 +219,11 @@ def warte_auf_kartenmail(env: dict, db: Ablage, kartennummern: list[str],
     while time.time() < ende:
         time.sleep(20)
         mailabgleich(env, db)
-        if all(db.con.execute(
-                "SELECT mobile_url FROM karten WHERE kartennummer = ?",
-                (nr,)).fetchone() or (None,) for nr in kartennummern):
-            fehlt = [nr for nr in kartennummern if not (db.con.execute(
-                "SELECT mobile_url FROM karten WHERE kartennummer = ?",
-                (nr,)).fetchone() or [None])[0]]
-            if not fehlt:
-                return True
+        fehlt = [nr for nr in kartennummern if not (db.con.execute(
+            "SELECT mobile_url FROM karten WHERE kartennummer = ?",
+            (nr,)).fetchone() or [None])[0]]
+        if not fehlt:
+            return True
     return False
 
 
@@ -241,6 +256,22 @@ def lauf(env: dict, db: Ablage, *, trocken: bool = False,
          vorlauf: int = VORLAUF_TAGE) -> Bericht:
     bericht = Bericht()
     bericht.gelesen = mailabgleich(env, db)["gelesen"]
+
+    # Nachfassen, wo der Meldeschein steht und die Nachricht noch aussteht.
+    # Erst nach dem Mailabgleich sind die Kartenlinks da - und vor jedem
+    # vorzeitigen Ausstieg, sonst greift es an ruhigen Tagen nie.
+    for b in nachzufassen(db):
+        if not trocken and benachrichtige(env, db, b["code"], bericht):
+            continue
+        bericht.problem(
+            f"Karten fehlen weiterhin: {b['vorname']} {b['nachname']}",
+            f"Meldeschein {b['blatt_nr']} steht seit {b['gemeldet_am'] or '?'}, "
+            "die Kartenmail von feratel ist immer noch nicht angekommen.\n"
+            f"Anreise {b['anreise']}, Abreise {b['abreise']}.\n\n"
+            "Karten in Deskline von Hand nachschicken:\n"
+            f"    python tools/karten_senden.py {b['blatt_nr']} --echt\n"
+            "Oder ausblenden, wenn es sich erledigt hat:\n"
+            f"    python tools/ausblenden.py {b['code']}")
 
     # Storniert, aber Meldeschein steht noch
     for b in db.buchungen():

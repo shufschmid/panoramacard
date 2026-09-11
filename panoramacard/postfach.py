@@ -54,7 +54,11 @@ def neue_nachrichten(M: imaplib.IMAP4_SSL, ordner: str, letzte_uid: int,
             uidvalidity = teil.split("UIDVALIDITY")[1].strip(" ()").split()[0]
     ab = 1 if uidvalidity != (uidvalidity_alt or uidvalidity) else letzte_uid + 1
 
-    ok, ids = M.uid("SEARCH", None, f"{ab}:*")
+    # 'UID' muss als Suchschluessel mitgegeben werden: eine nackte Zahlenmenge
+    # meint auch innerhalb von UID SEARCH die *Sequenznummern*. Solange nie eine
+    # Mail geloescht wird, sind beide gleich und der Fehler faellt nicht auf.
+    # Danach laufen sie auseinander, und die Suche liefert stumm nichts mehr.
+    ok, ids = M.uid("SEARCH", None, "UID", f"{ab}:*")
     if ok != "OK" or not ids or not ids[0]:
         return (uidvalidity, [])
 
