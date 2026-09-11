@@ -17,6 +17,10 @@ from .laender import deskline_land
 from .parser import Buchung
 
 PLZ_UNBEKANNT = "1111"
+#: Deskline schlaegt zu jeder PLZ einen Ort nach. Loest sich ein Platzhalter
+#: auf, brauchen wir einen, der ins Leere greift: fuer Russland wird aus 1111
+#: die Moskauer PLZ 111141 und aus dem Wohnort 'Moscow'.
+PLZ_PLATZHALTER = (PLZ_UNBEKANNT, "000000")
 TEXT_UNBEKANNT = "unbekannt"
 BEGLEITUNG_VORNAME = "Begleitung v."
 
@@ -182,24 +186,66 @@ class Deskline:
                 return True
         return False
 
-    def _adresse(self, praefix: str, stadt: str | None) -> None:
-        """Traegt PLZ, Ort und Strasse ein.
+    def _felder_beruhigt(self, praefix: str, ruhe_ms: int = 2600,
+                         hoechstens_ms: int = 9000) -> tuple[str, str]:
+        """Liest PLZ und Ort, bis sie eine Weile unveraendert bleiben.
 
-        Heikel: Beim Verlassen des PLZ-Felds oeffnet Deskline den Auswahl-
-        dialog, und dessen Schliessen leert PLZ und Ort wieder. Deshalb
-        tragen wir sie danach erneut ein und pruefen das Ergebnis.
+        Deskline schreibt das Ergebnis seiner Ort-Suche verzoegert in die
+        Felder, rund zwei Sekunden nach dem Verlassen der PLZ. Wer sofort
+        zurueckliest, sieht noch die eigenen Werte und merkt nicht, dass sie
+        gleich ueberschrieben werden.
+        """
+        p = self.page
+        takt = 300
+        werte = (p.input_value(f"#{praefix}ZipCode"),
+                 p.input_value(f"#{praefix}City"))
+        ruhig = verstrichen = 0
+        while verstrichen < hoechstens_ms:
+            p.wait_for_timeout(takt)
+            verstrichen += takt
+            jetzt = (p.input_value(f"#{praefix}ZipCode"),
+                     p.input_value(f"#{praefix}City"))
+            ruhig = ruhig + takt if jetzt == werte else 0
+            werte = jetzt
+            if ruhig >= ruhe_ms:
+                break
+        return werte
+
+    def _adresse(self, praefix: str, stadt: str | None) -> None:
+        """Traegt Strasse, PLZ und Ort ein.
+
+        Zwei Fallen, und beide entscheidet die Reihenfolge.
+
+        Zum einen oeffnet Deskline beim Verlassen des PLZ-Felds einen
+        Auswahldialog, und dessen Schliessen leert die Felder wieder.
+
+        Zum anderen schlaegt Deskline zur PLZ eine Ort-Kombination nach und
+        schreibt das Ergebnis verzoegert in beide Felder: findet es nichts,
+        leert es den Ort, findet es etwas, ersetzt es ihn. Frueher wurden
+        PLZ und Ort zusammen gesetzt und danach wiederholt - ein Rennen
+        gegen diese Abfrage, das bei Russland jedes Mal verloren ging.
+
+        Deshalb jetzt: erst die PLZ, das Nachschlagen auslaufen lassen, dann
+        den Ort. Danach gibt es nichts mehr, was ihn ueberschreiben koennte.
+        Loest sich ein Platzhalter auf, kommt der naechste an die Reihe -
+        leer lassen geht nicht, ohne PLZ verweigert Deskline das Speichern.
         """
         p = self.page
         ort = stadt or TEXT_UNBEKANNT
-        for versuch in range(3):
-            p.fill(f"#{praefix}Street", TEXT_UNBEKANNT)
-            p.fill(f"#{praefix}ZipCode", PLZ_UNBEKANNT)
-            p.fill(f"#{praefix}City", ort)
-            self._plz_dialog_schliessen(2000 if versuch == 0 else 800)
-            p.wait_for_timeout(400)
-            if (p.input_value(f"#{praefix}ZipCode").strip() == PLZ_UNBEKANNT
-                    and p.input_value(f"#{praefix}City").strip() == ort):
-                return
+        for plz in PLZ_PLATZHALTER:
+            for _ in range(2):
+                p.fill(f"#{praefix}Street", TEXT_UNBEKANNT)
+                p.fill(f"#{praefix}City", "")
+                p.fill(f"#{praefix}ZipCode", plz)
+                p.click(f"#{praefix}Street")   # PLZ verlassen, solange der Ort leer ist
+                self._plz_dialog_schliessen(1500)
+                if self._felder_beruhigt(praefix)[0].strip() != plz:
+                    break                      # aufgeloest - dieser Platzhalter taugt nicht
+                p.fill(f"#{praefix}City", ort)
+                self._plz_dialog_schliessen(800)
+                ist_plz, ist_ort = self._felder_beruhigt(praefix)
+                if ist_plz.strip() == plz and ist_ort.strip() == ort:
+                    return
         raise DesklineFehler(
             f"{praefix}: PLZ/Ort liessen sich nicht setzen "
             f"(PLZ={p.input_value(f'#{praefix}ZipCode')!r}, "

@@ -30,9 +30,40 @@ weltweiten Datenbank. Zwei Dinge daran:
    meldet dann „element intercepts pointer events".
 2. Ihn zu schliessen **leert PLZ und Ort wieder**.
 
-Deshalb werden beide Felder nach dem Schliessen erneut gesetzt und
-zurückgelesen. Der Dialog erscheint **verzögert**; eine sofortige Prüfung
-sieht ihn nicht.
+Der Dialog erscheint **verzögert**; eine sofortige Prüfung sieht ihn nicht.
+Nach dem Schliessen werden die Felder erneut gesetzt und zurückgelesen.
+
+### Deskline schlägt zur PLZ einen Ort nach — und überschreibt damit den echten
+
+Unabhängig vom Dialog fragt Deskline zu jeder eingegebenen PLZ eine
+weltweite Datenbank ab und schreibt das Ergebnis **verzögert**, rund zwei
+Sekunden nach dem Verlassen des Felds, in PLZ *und* Ort:
+
+| Fall | Wirkung |
+|---|---|
+| kein Treffer | der Ort wird **geleert**, die PLZ bleibt |
+| Treffer | **beide** Felder werden durch den Treffer ersetzt |
+
+Unser Platzhalter `1111` bleibt in den meisten Ländern ohne Treffer. Für
+Russland aber wird daraus die Moskauer PLZ `111141` und als Ort `Moscow` —
+aus einem Gast aus Murmansk wird stillschweigend einer aus Moskau.
+
+Zwei Dinge folgen daraus:
+
+1. **Reihenfolge.** PLZ und Ort zusammen zu setzen und bei Misserfolg zu
+   wiederholen, ist ein Rennen gegen diese Abfrage, und das verliert man.
+   Stattdessen: erst die PLZ setzen, das Nachschlagen auslaufen lassen,
+   **danach** den Ort. Dann gibt es nichts mehr, was ihn überschreibt.
+2. **Zurücklesen erst, wenn Ruhe ist.** Wer sofort nach dem Eintragen
+   prüft, sieht die eigenen Werte und hält sie für übernommen. Die
+   Ersetzung kommt erst danach. `_felder_beruhigt` wartet deshalb, bis sich
+   beide Felder eine Weile nicht mehr ändern.
+
+Löst sich ein Platzhalter auf, kommt der nächste an die Reihe
+(`PLZ_PLATZHALTER`). Ganz weglassen geht nicht: **ohne PLZ verweigert
+Deskline das Speichern** — und zwar stumm, ohne ein Feld als ungültig zu
+markieren und ohne Fehlermeldung. Erkennbar nur daran, dass der
+Abgabenbetrag auf `-.--` stehen bleibt.
 
 ### Das Land muss vor der Adresse gesetzt werden
 
