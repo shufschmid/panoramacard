@@ -36,6 +36,7 @@ class Bericht:
     gemeldet: list[str] = field(default_factory=list)
     benachrichtigt: list[str] = field(default_factory=list)
     probleme: list[tuple[str, str]] = field(default_factory=list)   # (Betreff, Text)
+    hinweise: list[str] = field(default_factory=list)   # nur Protokoll, keine Mail
     gelesen: int = 0
 
     def problem(self, betreff: str, text: str) -> None:
@@ -270,7 +271,25 @@ def benachrichtige(env: dict, db: Ablage, code: str, bericht: Bericht) -> bool:
 def lauf(env: dict, db: Ablage, *, trocken: bool = False,
          vorlauf: int = VORLAUF_TAGE) -> Bericht:
     bericht = Bericht()
-    abgleich = mailabgleich(env, db)
+    try:
+        abgleich = mailabgleich(env, db)
+    except Exception as e:
+        # Ohne frische Post wird nichts gemeldet - eine Stornierung koennte
+        # sonst uebersehen werden. Kurze Stoerungen sind normal und bekommen
+        # dieselbe Nachsicht wie Deskline: erst nach drei Laeufen eine Mail.
+        n = int(db.merker("postfach_fehlversuche") or 0) + 1
+        db.setze_merker("postfach_fehlversuche", str(n))
+        bericht.hinweise.append(
+            f"Postfach nicht erreichbar ({type(e).__name__}), Fehlversuch {n}")
+        if n >= FEHLVERSUCHE_BIS_MAIL:
+            bericht.problem(
+                f"Postfach seit {n} Läufen nicht erreichbar",
+                f"{type(e).__name__}: {e}\n\nSolange das Postfach nicht "
+                "lesbar ist, wird nichts gemeldet - eine Stornierung koennte "
+                f"sonst uebersehen werden. Kurze Stoerungen sind normal, {n} "
+                "Fehlversuche in Folge nicht mehr.")
+        return bericht
+    db.setze_merker("postfach_fehlversuche", "0")
     bericht.gelesen = abgleich["gelesen"]
 
     for ordner, stand, vorhanden in abgleich["uebersprungen"]:

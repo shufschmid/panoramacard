@@ -26,6 +26,7 @@ try:
     for g in b.gemeldet: print("  gemeldet:", g)
     for n in b.benachrichtigt: print("  Mail an dich:", n)
     for betreff, _ in b.probleme: print("  PROBLEM:", betreff)
+    for h in b.hinweise: print("  Hinweis:", h)
     if not trocken:
         melde_probleme(env, b)
 except Exception:
