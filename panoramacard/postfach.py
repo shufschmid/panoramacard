@@ -28,11 +28,15 @@ def postfach(env: dict[str, str]):
     try:
         yield M
     finally:
-        try:
-            M.close()
-        except Exception:
-            pass
-        M.logout()
+        # Das Abbauen darf den Lauf nicht mitreissen. Steht die Verbindung
+        # nicht mehr, wirft schon logout() - und zwar nachdem alle Mails
+        # gelesen und verbucht sind. Am 13.09.2026 ist daran ein kompletter
+        # Lauf gestorben, obwohl die Arbeit fertig war.
+        for schritt in (M.close, M.logout):
+            try:
+                schritt()
+            except Exception:
+                pass
 
 
 def neue_nachrichten(M: imaplib.IMAP4_SSL, ordner: str, letzte_uid: int,

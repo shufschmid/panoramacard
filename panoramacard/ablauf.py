@@ -91,7 +91,10 @@ def mailabgleich(env: dict, db: Ablage, alles: bool = False) -> dict:
             # stand der Abruf im August eine Woche still, waehrend der Lauf
             # jeden Morgen zufrieden "gelesen 0" meldete.
             stand, _ = db.stand(ordner)
-            vorhanden = hoechste_uid(M, ordner)
+            try:
+                vorhanden = hoechste_uid(M, ordner)
+            except Exception:
+                vorhanden = 0      # Verbindung weg; der naechste Lauf prueft erneut
             if vorhanden > stand:
                 zahl["uebersprungen"].append((ordner, stand, vorhanden))
 
