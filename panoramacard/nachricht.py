@@ -1,9 +1,13 @@
 """Baut die Nachricht, die der Gast ueber Airbnb bekommt.
 
 Wortlaut und Aufbau stammen aus der bisherigen Formulierung des Gastgebers,
-ergaenzt um die konkreten Leistungen laut thunersee.ch. Die Links stehen
-bewusst als nackter Text auf eigenen Zeilen - Airbnb-Nachrichten koennen
-keinen verlinkten Text darstellen, wohl aber eine URL.
+ergaenzt um die konkreten Leistungen laut thunersee.ch und die praktischen
+Hinweise zur Wohnung. Die Links stehen bewusst als nackter Text auf eigenen
+Zeilen - Airbnb-Nachrichten koennen keinen verlinkten Text darstellen, wohl
+aber eine URL.
+
+Nur Deutsch. Die englische Kurzfassung ist im September 2026 auf Wunsch des
+Gastgebers entfallen.
 """
 from __future__ import annotations
 
@@ -14,6 +18,47 @@ LEISTUNGEN = [
     "20% auf die BLS-Schifffahrt auf Thuner- und Brienzersee",
     "20% auf die Bergbahnen Niesen, Stockhorn und Niederhorn sowie die St. Beatus-Höhlen",
     "kostenlose öffentliche Stadtführungen in Thun",
+]
+
+#: Praktische Hinweise zur Wohnung, jeweils als (du, ihr) - die Nachricht
+#: wechselt bei mehreren Gaesten durchgehend in den Plural.
+HINWEISE = [
+    ("Alle wichtigen Informationen (z.B. Self-Check-in) findest du in der "
+     "Airbnb-App sowie im Gästebeschrieb in der Wohnung.",
+     "Alle wichtigen Informationen (z.B. Self-Check-in) findet ihr in der "
+     "Airbnb-App sowie im Gästebeschrieb in der Wohnung."),
+    ("Rechts von der Treppe siehst du die Parkplätze. Du parkst auf der "
+     "Nr. 15. Der Platz ist zudem mit einem Panorama-Loft-Schild "
+     "gekennzeichnet. Die Kette kannst du einfach abnehmen.",
+     "Rechts von der Treppe seht ihr die Parkplätze. Ihr parkt auf der "
+     "Nr. 15. Der Platz ist zudem mit einem Panorama-Loft-Schild "
+     "gekennzeichnet. Die Kette könnt ihr einfach abnehmen."),
+    ("Wenn du die Wohnung betrittst, ist es vermutlich dunkel – bitte nicht "
+     "erschrecken 😊. Wir haben die Vorhänge gezogen, damit es etwas kühler ist.",
+     "Wenn ihr die Wohnung betretet, ist es vermutlich dunkel – bitte nicht "
+     "erschrecken 😊. Wir haben die Vorhänge gezogen, damit es etwas kühler ist."),
+    ("Falls du den Beamer benutzen möchtest: Neben dem Sofa findest du ein "
+     "Kabel, mit dem du dein Telefon verbinden kannst. Danach einfach den "
+     "Beamer mit der Fernbedienung einschalten und direkt Filme, Serien oder "
+     "Videos über dein Smartphone schauen.",
+     "Falls ihr den Beamer benutzen möchtet: Neben dem Sofa findet ihr ein "
+     "Kabel, mit dem ihr euer Telefon verbinden könnt. Danach einfach den "
+     "Beamer mit der Fernbedienung einschalten und direkt Filme, Serien oder "
+     "Videos über euer Smartphone schauen."),
+    ("Wenn du Abfall entsorgen möchtest, benutze bitte die offiziellen "
+     "Abfallsäcke unter dem Spülbecken. Auf dem Parkplatz visavis der "
+     "Hauptstrasse befindet sich ein Container, wo du den Müll entsorgen "
+     "kannst. Es ist aber auch völlig in Ordnung, wenn du den Abfall in der "
+     "Wohnung lässt.",
+     "Wenn ihr Abfall entsorgen möchtet, benutzt bitte die offiziellen "
+     "Abfallsäcke unter dem Spülbecken. Auf dem Parkplatz visavis der "
+     "Hauptstrasse befindet sich ein Container, wo ihr den Müll entsorgen "
+     "könnt. Es ist aber auch völlig in Ordnung, wenn ihr den Abfall in der "
+     "Wohnung lässt."),
+    ("Bei Fragen kannst du uns jederzeit über die Airbnb-App kontaktieren "
+     "oder telefonisch unter 0041 76 474 35 00 erreichen.",
+     "Bei Fragen könnt ihr uns jederzeit über die Airbnb-App kontaktieren "
+     "oder telefonisch unter 0041 76 474 35 00 erreichen."),
 ]
 
 
@@ -33,7 +78,7 @@ def _lesbar(name: str) -> str:
 
 def text(vorname: str | None, anreise: str | None, abreise: str | None,
          links: list[tuple[str | None, str]], pdf_url: str | None = None,
-         personen: int | None = None, englisch: bool = True) -> str:
+         personen: int | None = None) -> str:
     anrede = vorname or "zusammen"
     von, bis = _kurz(anreise), _kurz(abreise)
     anzahl = personen or max(1, len(links))
@@ -88,18 +133,9 @@ def text(vorname: str | None, anreise: str | None, abreise: str | None,
         z.append("")
     z.append(f"{besitz} persönlich und nicht übertragbar.")
 
-    if englisch:
-        z += ["", "— — —", ""]
-        z.append(f"Hi {anrede}")
-        z.append("")
-        z.append(
-            f"we're glad to welcome you to Lake Thun from {von} to {bis}. "
-            f"Your PanoramaCard Thunersee gives you free travel on the entire "
-            f"STI bus network plus discounts on boat trips, mountain railways, "
-            f"the St. Beatus Caves and more. Tap the link above to save the "
-            f"card to your phone (Apple Wallet, or PassWallet on Android). "
-            f"It is valid from your first night, including arrival and "
-            f"departure day.")
+    z += ["", "— — —", ""]
+    for du, ihr in HINWEISE:
+        z += [ihr if mehrere else du, ""]
 
-    z += ["", "Liebe Grüsse / Best regards"]
+    z.append("Liebe Grüsse")
     return "\n".join(z)
