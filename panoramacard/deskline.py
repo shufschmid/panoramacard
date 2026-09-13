@@ -403,16 +403,22 @@ class Deskline:
     def _verwerfen_ohne_speichern(self) -> None:
         """Schliesst das Formular, ohne zu speichern.
 
-        Frueher wurde hier ein eventueller Rueckfrage-Dialog blind mit 'Ja'
-        weggeklickt - und genau das hat einmal eine echte Meldung erzeugt.
-        Jetzt wird nur noch eine ausdrueckliche Ablehnung angeklickt; ist
-        keine zu finden, brechen wir ab, statt zu raten.
+        Zweimal hat dieser Schritt eine echte Meldung erzeugt. Erst wurde ein
+        Rueckfrage-Dialog blind mit 'Ja' weggeklickt. Dann, im September 2026,
+        traf has-text('Schließen') als ersten Treffer den Knopf 'Änderungen
+        speichern und schließen' - Teilstring-Suche, erster Treffer gewinnt.
+        Deshalb jetzt exakter Text. Eine Rueckfrage wird nur mit einer
+        ausdruecklichen Ablehnung beantwortet; ist keine zu finden, brechen
+        wir ab, statt zu raten.
         """
         p = self.page
-        p.click("button:visible:has-text('Schließen')")
+        p.click("button:visible:text-is('Schließen')")
         p.wait_for_timeout(2000)
 
-        formular_weg = p.locator("#mainGuestSurname").count() == 0
+        # Deskline laesst den geschlossenen Dialog im DOM stehen, nur
+        # unsichtbar. Wer auf count() prueft, haelt das Formular fuer offen
+        # und sucht nach einer Rueckfrage, die es nie gab.
+        formular_weg = not p.locator("#mainGuestSurname").first.is_visible()
         if formular_weg:
             return
 

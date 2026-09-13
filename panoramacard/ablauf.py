@@ -199,7 +199,7 @@ def melde(dl: Deskline, db: Ablage, b, bericht: Bericht) -> str | None:
     dl.oeffne_neumeldung()
     dl.fuelle(_als_buchung(b), dry_run=False)
     betrag_text = dl.speichern_und_bleiben() or ""
-    dl.page.click("button:visible:has-text('Schließen')")
+    dl.page.click("button:visible:text-is('Schließen')")
     dl.page.wait_for_timeout(2500)
 
     erwartet = (b["personen"] or 1) * (

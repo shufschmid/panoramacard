@@ -1,69 +1,93 @@
-"""ECHTE Meldung: legt einen Meldeschein an und speichert ihn.
+"""ECHTE Meldung von Hand - auf demselben Weg wie der taegliche Lauf.
+
+Legt den Meldeschein an, verschickt die Gaestekarten, wartet auf die Kartenmail
+und legt die Gastnachricht ins Postfach. Vor allem aber traegt es alles in die
+Ablage ein: Frueher fehlte genau das, und der naechste Lauf meldete dieselbe
+Buchung ein zweites Mal.
+
+Gedacht fuer Buchungen, die der Lauf bewusst liegen laesst, etwa nach einer
+Aenderungsmail. Die Ueberschneidungssperre bleibt in Kraft - wer sie umgehen
+will, traegt erst die fehlende Stornierung nach (tools/storniere.py).
 
 Aufruf:  python tools/melde.py BESTAETIGUNGSCODE
-Prueft nach dem Speichern den Abgabenbetrag gegen Personen x Naechte x 3.50.
 """
-import imaplib, pathlib, sys
+import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from panoramacard.parser import parse
-from panoramacard.deskline import Deskline, Umgebung
-from panoramacard.laender import deskline_land
+from panoramacard.ablauf import (Bericht, benachrichtige, melde,
+                                 warte_auf_kartenmail)
+from panoramacard.db import Ablage
+from panoramacard.deskline import Deskline, DesklineFehler, Umgebung
+from panoramacard.postfach import lies_env
+from panoramacard.pruefungen import kollidiert
 
-TAXE = 3.50
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+if len(sys.argv) < 2:
+    sys.exit(__doc__)
 code = sys.argv[1]
 
-env = {}
-for line in (ROOT/".env").read_text(encoding="utf-8").splitlines():
-    if "=" in line and not line.strip().startswith("#"):
-        k, v = line.split("=", 1); env[k.strip()] = v.strip()
+env = lies_env(ROOT/".env")
+db = Ablage(ROOT/"daten"/"panoramacard.sqlite")
 
-M = imaplib.IMAP4_SSL(env["MAIL_IMAP_HOST"], int(env["MAIL_IMAP_PORT"]))
-M.login(env["MAIL_ADDRESS"], env["MAIL_PASSWORD"]); M.select("INBOX", readonly=True)
-ok, ids = M.search(None, "ALL")
-b = None
-for num in ids[0].split():
-    ok, d = M.fetch(num, "(BODY.PEEK[])")
-    k = parse(d[0][1])
-    if k.code == code: b = k; break
-M.logout()
-if b is None: sys.exit(f"Buchung {code} nicht gefunden")
-
-# Sperre: bei ueberschneidenden aktiven Buchungen fehlt uns eine Storno-Mail.
-from panoramacard.db import Ablage
-from panoramacard.pruefungen import kollidiert
-_db = Ablage(ROOT/"daten"/"panoramacard.sqlite")
-_konflikte = kollidiert(_db.buchungen(), code)
-_db.close()
-if _konflikte:
+b = db.buchung(code)
+if b is None:
+    sys.exit(f"Buchung {code} ist nicht in der Ablage. Erst: python tools/sync.py")
+if b["blatt_nr"]:
+    sys.exit(f"{code} ist schon gemeldet: Meldeschein {b['blatt_nr']}. "
+             "Es wird nicht doppelt gemeldet.")
+if b["storniert_am"]:
+    sys.exit(f"{code} ist storniert ({b['storniert_am']}). Stornierte Buchungen "
+             "werden nicht gemeldet. Falls das falsch ist: "
+             f"python tools/storniere.py {code} --rueckgaengig")
+konflikte = kollidiert(db.buchungen(), code)
+if konflikte:
     print(f"ABBRUCH: {code} ueberschneidet sich mit einer anderen aktiven Buchung.")
-    for k in _konflikte:
+    for k in konflikte:
         print(f"   {k['code']}  {k['nachname']}  {k['anreise']}..{k['abreise']}")
-    print("Es gibt nur eine Wohnung - vermutlich fehlt eine Stornierungsmail.")
-    sys.exit(1)
+    sys.exit("Es gibt nur eine Wohnung - vermutlich fehlt eine Stornierungsmail.")
 
-land = deskline_land(b.land)
-erwartet = b.personen * b.naechte * TAXE
-print(f"Buchung  : {b.code}")
-print(f"Gast     : {b.nachname} / {b.vorname}")
-print(f"Zeitraum : {b.anreise} bis {b.abreise} ({b.naechte} Naechte)")
-print(f"Personen : {b.personen}")
-print(f"Herkunft : {b.herkunft or '(keine)'} -> {land[0]} / Ort: {b.stadt or 'unbekannt'}")
-print(f"Erwarteter Abgabenbetrag: {erwartet:.2f}\n")
+print(f"Buchung  : {b['code']}")
+print(f"Gast     : {b['nachname']} / {b['vorname']}")
+print(f"Zeitraum : {b['anreise']} bis {b['abreise']}")
+print(f"Personen : {b['personen']}")
+print(f"Herkunft : {b['herkunft'] or '(keine)'} / Ort: {b['stadt'] or 'unbekannt'}")
+if b["geaendert_am"]:
+    print(f"Hinweis  : Airbnb meldete eine Aenderung am {b['geaendert_am']} - "
+          "Daten oben bitte gegen Airbnb geprueft haben.")
+print()
 
+bericht = Bericht()
+blatt = None
 u = Umgebung.aus_env(ROOT/".env")
-with Deskline(u, headless=True, shots=ROOT/"screenshots") as dl:
-    print("Anmelden ..."); dl.login()
-    print("Formular oeffnen ..."); dl.oeffne_neumeldung()
-    print("Ausfuellen ...")
-    dl.fuelle(b, dry_run=False)
-    print("Kontrolle vor dem Speichern:")
-    for k2, v in dl.letzte_werte.items(): print(f"    {k2:26} {v!r}")
-    print("\nSPEICHERN (echte Meldung) ...")
-    betrag = dl.speichern_und_bleiben()
-    print("Abgabenbetrag laut Deskline:", betrag)
-    dl.page.screenshot(path=str(ROOT/"screenshots"/f"gespeichert_{b.code}.png"), full_page=True)
-    if betrag and f"{erwartet:.2f}" in betrag.replace(",", "."):
-        print(f"✓ Betrag stimmt mit {erwartet:.2f} ueberein")
-    else:
-        print(f"!! ACHTUNG: erwartet {erwartet:.2f} - bitte pruefen")
+try:
+    with Deskline(u, headless=True, shots=ROOT/"screenshots") as dl:
+        print("Anmelden und melden ...")
+        dl.login()
+        blatt = melde(dl, db, b, bericht)
+        if blatt:
+            print(f"Meldeschein {blatt} gespeichert. Karten verschicken ...")
+            r = dl.karten_versenden(blatt, env["MAIL_ADDRESS"], dry_run=False)
+            for nr in r["karten"]:
+                db.merke_karte(nr, code, blatt)
+            print("Karten:", ", ".join(r["karten"]))
+except DesklineFehler as e:
+    bericht.problem(f"Fehler bei {b['vorname']} {b['nachname']}", str(e))
+
+if blatt:
+    print("Auf die Kartenmail von feratel warten ...")
+    warte_auf_kartenmail(env, db, [k["kartennummer"] for k in db.karten(code)])
+    if not benachrichtige(env, db, code, bericht):
+        bericht.problem(
+            f"Karten nicht eingetroffen: {b['vorname']} {b['nachname']}",
+            f"Meldeschein {blatt} steht, die Kartenmail von feratel ist aber "
+            "nicht angekommen. Der naechste Lauf fasst nach.")
+
+print()
+for g in bericht.gemeldet:
+    print("gemeldet     :", g)
+for n in bericht.benachrichtigt:
+    print("Mail an dich :", n)
+for betreff, text in bericht.probleme:
+    print(f"PROBLEM      : {betreff}")
+    print(text)
+    print()
+db.close()

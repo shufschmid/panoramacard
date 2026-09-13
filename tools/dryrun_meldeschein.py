@@ -1,46 +1,58 @@
-"""Trockenlauf: fuellt den Meldeschein einer Buchung aus, OHNE zu speichern.
+"""Trockenlauf: fuellt den Meldeschein einer Buchung aus, OHNE zu speichern -
+und beweist das hinterher, indem es in der Meldeschein-Liste nachsieht.
 
-Aufruf:  python tools/dryrun_meldeschein.py [BESTAETIGUNGSCODE]
+Die Gegenprobe ist kein Luxus. Dieser Trockenlauf hat schon zweimal eine
+echte Meldung erzeugt, ohne dass es jemand bemerkte. Nimmt die Buchung aus
+der Ablage, so wie es der taegliche Lauf tut.
+
+Aufruf:  python tools/dryrun_meldeschein.py BESTAETIGUNGSCODE
 """
-import imaplib, pathlib, sys
+import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from panoramacard.parser import parse
+from panoramacard.ablauf import _als_buchung
+from panoramacard.db import Ablage
 from panoramacard.deskline import Deskline, Umgebung
-from panoramacard.laender import deskline_land
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-gesucht = sys.argv[1] if len(sys.argv) > 1 else "HMYSQRR3YD"
+if len(sys.argv) < 2:
+    sys.exit(__doc__)
+code = sys.argv[1]
 
-env = {}
-for line in (ROOT/".env").read_text(encoding="utf-8").splitlines():
-    if "=" in line and not line.strip().startswith("#"):
-        k, v = line.split("=", 1); env[k.strip()] = v.strip()
+db = Ablage(ROOT/"daten"/"panoramacard.sqlite")
+b = db.buchung(code)
+db.close()
+if b is None:
+    sys.exit(f"Buchung {code} ist nicht in der Ablage. Erst: python tools/sync.py")
+if b["blatt_nr"]:
+    sys.exit(f"{code} ist schon gemeldet (Meldeschein {b['blatt_nr']}). Ein "
+             "Trockenlauf dafuer waere sinnlos und die Gegenprobe nicht eindeutig.")
 
-M = imaplib.IMAP4_SSL(env["MAIL_IMAP_HOST"], int(env["MAIL_IMAP_PORT"]))
-M.login(env["MAIL_ADDRESS"], env["MAIL_PASSWORD"]); M.select("INBOX", readonly=True)
-ok, ids = M.search(None, "ALL")
-buchung = None
-for num in ids[0].split():
-    ok, d = M.fetch(num, "(BODY.PEEK[])")
-    b = parse(d[0][1])
-    if b.code == gesucht:
-        buchung = b; break
-M.logout()
-if buchung is None:
-    sys.exit(f"Buchung {gesucht} nicht im Postfach gefunden")
-
-land = deskline_land(buchung.land)
-print(f"Buchung  : {buchung.code}")
-print(f"Gast     : Nachname {buchung.nachname!r} / Vorname {buchung.vorname!r}")
-print(f"Zeitraum : {buchung.anreise} bis {buchung.abreise}  ({buchung.naechte} Naechte)")
-print(f"Personen : {buchung.personen}  (E{buchung.erwachsene} K{buchung.kinder} B{buchung.kleinkinder})")
-print(f"Herkunft : {buchung.herkunft or '(keine)'}  ->  {land[0]}")
-print(f"Stadt    : {buchung.stadt or 'unbekannt'}\n")
+buchung = _als_buchung(b)
+print(f"Buchung  : {b['code']}")
+print(f"Gast     : Nachname {b['nachname']!r} / Vorname {b['vorname']!r}")
+print(f"Zeitraum : {b['anreise']} bis {b['abreise']}  ({buchung.naechte} Naechte)")
+print(f"Personen : {b['personen']}")
+print(f"Herkunft : {b['herkunft'] or '(keine)'}  /  Ort: {b['stadt'] or 'unbekannt'}\n")
 
 u = Umgebung.aus_env(ROOT/".env")
 with Deskline(u, headless=True, shots=ROOT/"screenshots") as dl:
     print("Anmelden ..."); dl.login()
+    vorher = dl.finde_blatt_nr(b["nachname"], b["anreise"], b["abreise"])
+    if vorher:
+        sys.exit(f"ABBRUCH: In Deskline steht schon Meldeschein {vorher} zu dieser "
+                 "Buchung, die Ablage weiss nichts davon. Erst klaeren:\n"
+                 f"    sqlite: blatt_nr fuer {code} auf {vorher} setzen, oder den "
+                 "Meldeschein in Deskline loeschen.")
     print("Formular oeffnen ..."); dl.oeffne_neumeldung()
     print("Ausfuellen (Trockenlauf, es wird NICHT gespeichert) ...")
     bild = dl.fuelle(buchung, dry_run=True)
     print("Screenshot:", bild)
+    print("Gegenprobe in der Meldeschein-Liste ...")
+    nachher = dl.finde_blatt_nr(b["nachname"], b["anreise"], b["abreise"])
+
+if nachher:
+    print(f"\n!! ACHTUNG: Der Trockenlauf hat GESPEICHERT - Meldeschein {nachher}.")
+    print("   Entweder in Deskline loeschen oder in die Ablage uebernehmen und")
+    print(f"   die Karten verschicken: python tools/karten_senden.py {nachher} --echt")
+    sys.exit(2)
+print("\nGegenprobe bestanden: kein Meldeschein entstanden. Wirklich trocken.")

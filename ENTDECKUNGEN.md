@@ -134,6 +134,21 @@ Voranmeldungen sind **keine** Meldung an die Gemeinde. Nur Meldescheine mit
 Nummer werden übermittelt. Deshalb wird immer „Neuer Meldeschein →
 Individualgast" verwendet.
 
+### „Schließen" ist ein Teilstring von „Änderungen speichern und schließen"
+
+Das Meldeschein-Formular hat vier Knöpfe: *Änderungen speichern und
+schließen*, *… und bleiben*, *… und neu* — und *Schließen*. Playwrights
+`has-text()` sucht Teilstrings, `click()` nimmt den ersten Treffer. Der
+Selektor `button:visible:has-text('Schließen')` traf deshalb **immer den
+Speichern-Knopf**.
+
+Nach einem Speichern fiel das nicht auf: derselbe Datensatz wurde nochmals
+gespeichert und geschlossen. Im Trockenlauf war es eine echte Meldung —
+Meldeschein 9138515 ist so entstanden, bevor es aufflog.
+
+Für Knöpfe, deren Beschriftung in einer anderen enthalten ist, gehört
+`text-is()` hin — exakter Text nach Normalisierung der Leerzeichen.
+
 ### Störungen sind normal
 
 Deskline war während der Entwicklung mehrfach kurz nicht erreichbar. Der
