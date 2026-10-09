@@ -207,6 +207,12 @@ Wenn eine Herkunft da ist, steht sie in der Zeile direkt vor
 Land. **US-Adressen nennen den Bundesstaat statt des Landes**
 (`Chicago, Illinois`) — dafür gibt es eine Zuordnungstabelle.
 
+Seit Oktober 2026 kann zwischen Herkunft und `Sende …` eine Zeile
+`Seit 2024 auf Airbnb` stehen, erstmals bei einem Gast ohne Bewertungen.
+Sie ist keine Herkunft und wird übersprungen. Ohne das galt sie als Land,
+liess sich keinem Deskline-Eintrag zuordnen, und die Buchung blieb liegen —
+die Sicherung hat also gegriffen, nur eben am Anreisetag.
+
 ### Vor- und Nachname trennen
 
 `Sende <Vorname> eine Nachricht` verrät Airbnbs eigene Lesart. Damit lassen

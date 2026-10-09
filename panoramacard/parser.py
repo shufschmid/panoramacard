@@ -22,6 +22,9 @@ RE_CODE = re.compile(r"hosting/reservations/details/([A-Z0-9]{8,12})")
 RE_THREAD = re.compile(r"hosting/thread/(\d+)")
 RE_BETREFF = re.compile(r"Buchung bestätigt\s*[–—-]\s*(.+?)\s+kommt am\b")
 RE_ANREDE = re.compile(r"^Sende (.+?) eine Nachricht")
+# "Seit 2024 auf Airbnb" - Mitgliedschaft, keine Herkunft. Erstmals im
+# Oktober 2026 beobachtet, bei einem Gast ohne Bewertungen.
+RE_MITGLIED = re.compile(r"^Seit\s+\d{4}\s+auf\s+Airbnb\s*$")
 RE_NAECHTE = re.compile(r"x\s+(\d+)\s+Nächte")
 RE_PERSONEN = re.compile(r"(\d+)\s+(Erwachsene[rn]?|Kinder|Kind|Kleinkinder|Kleinkind)")
 RE_DATUM = re.compile(
@@ -150,9 +153,15 @@ def parse(roh: bytes) -> Buchung:
     elif not b.vorname:
         b.problems.append("Vorname (aus 'Sende ... eine Nachricht') nicht gefunden")
 
-    # --- Herkunft: Zeile direkt vor "Sende ..." - fehlt bei manchen Gaesten
+    # --- Herkunft: Zeile direkt vor "Sende ..." - fehlt bei manchen Gaesten.
+    # Eine Mitgliedschaftszeile kann dazwischen stehen; sie wird
+    # uebersprungen, damit weder sie als Land gilt noch eine Herkunft
+    # darueber verloren geht.
     if i_sende:
-        davor = zeilen[i_sende - 1]
+        j = i_sende - 1
+        while j > 0 and RE_MITGLIED.match(zeilen[j]):
+            j -= 1
+        davor = zeilen[j]
         ist_verifizierung = davor.startswith("Identität verifiziert") or "Bewertung" in davor
         ist_technisch = davor.startswith(("http", "[http"))
         if not ist_verifizierung and not ist_technisch:
