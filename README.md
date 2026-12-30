@@ -57,7 +57,13 @@ MAIL_SMTP_PORT=465
 MAIL_ADDRESS=airbnb@baselcitykubb.ch
 MAIL_PASSWORD=…
 BENACHRICHTIGUNG_AN=…@gmail.com
+
+TUERCODE=…
 ```
+
+`TUERCODE` ist der Code des Smartlocks. Er steht nur hier und wandert von da
+in die Gastnachricht. Fehlt er, geht die Nachricht ohne den Hinweis zum Zutritt
+raus und der Lauf meldet das als Problem.
 
 In Gmail eine Weiterleitung von `automated@airbnb.com` an die Bot-Adresse
 einrichten — die **automatische** Regel aus den Einstellungen, nicht den

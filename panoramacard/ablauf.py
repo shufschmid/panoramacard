@@ -251,7 +251,14 @@ def benachrichtige(env: dict, db: Ablage, code: str, bericht: Bericht) -> bool:
     koerper = gastnachricht(
         b["vorname"], b["anreise"], b["abreise"],
         [(k["name"], k["mobile_url"]) for k in karten],
-        karten[0]["pdf_url"], personen=b["personen"])
+        karten[0]["pdf_url"], personen=b["personen"],
+        tuercode=env.get("TUERCODE"))
+    if not env.get("TUERCODE"):
+        bericht.problem(
+            "Türcode fehlt in der Gastnachricht",
+            f"{b['vorname']} {b['nachname']}, {b['anreise']} bis {b['abreise']}\n"
+            "In .env steht kein TUERCODE. Die Nachricht ging ohne den Hinweis "
+            "zum Zutritt raus - bitte von Hand ergänzen.")
     gast = f"{b['vorname']} {b['nachname']}"
     kurz = lambda i: date.fromisoformat(i).strftime("%d.%m.")
     kopf = (f"Buchung {b['code']} · Meldeschein {b['blatt_nr']} · "

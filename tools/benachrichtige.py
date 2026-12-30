@@ -30,7 +30,8 @@ for b in db.buchungen():
     koerper = gastnachricht(
         b["vorname"], b["anreise"], b["abreise"],
         [(k["name"], k["mobile_url"]) for k in karten],
-        karten[0]["pdf_url"], personen=b["personen"])
+        karten[0]["pdf_url"], personen=b["personen"],
+        tuercode=env.get("TUERCODE"))
     gast = f"{b['vorname'] or ''} {b['nachname'] or ''}".strip()
     betreff = f"Gästekarte bereit: {gast}, {kurz(b['anreise'])}–{kurz(b['abreise'])}"
 

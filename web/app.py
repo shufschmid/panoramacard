@@ -16,6 +16,7 @@ from flask import Flask, render_template_string, jsonify
 
 from panoramacard.db import Ablage
 from panoramacard.nachricht import text as nachrichtentext
+from panoramacard.postfach import lies_env
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DB = ROOT / "daten" / "panoramacard.sqlite"
@@ -26,6 +27,7 @@ app = Flask(__name__)
 def zeilen():
     db = Ablage(DB)
     heute = date.today()
+    tuercode = lies_env(ROOT / ".env").get("TUERCODE")
     aus = []
     for b in db.buchungen():
         karten = db.karten(b["code"])
@@ -60,7 +62,8 @@ def zeilen():
                 b["vorname"], b["anreise"], b["abreise"],
                 [(k["name"], k["mobile_url"]) for k in mit_links],
                 mit_links[0]["pdf_url"] if mit_links else None,
-                personen=b["personen"]) if (mit_links and not b["storniert_am"]) else None,
+                personen=b["personen"], tuercode=tuercode,
+                ) if (mit_links and not b["storniert_am"]) else None,
             "bald": bool(anreise and heute <= anreise <= heute + timedelta(days=14)),
             "geaendert": bool(b["geaendert_am"]),
             "storniert": bool(b["storniert_am"]),

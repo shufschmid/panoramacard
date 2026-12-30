@@ -6,6 +6,10 @@ Hinweise zur Wohnung. Die Links stehen bewusst als nackter Text auf eigenen
 Zeilen - Airbnb-Nachrichten koennen keinen verlinkten Text darstellen, wohl
 aber eine URL.
 
+Reihenfolge seit Dezember 2026: Begrüssung, dann die Hinweise zur Wohnung,
+dann die Gästekarte, zuletzt der Kontakt. Was der Gast bei der Ankunft
+braucht, steht damit oben.
+
 Nur Deutsch. Die englische Kurzfassung ist im September 2026 auf Wunsch des
 Gastgebers entfallen.
 """
@@ -55,11 +59,37 @@ HINWEISE = [
      "Hauptstrasse befindet sich ein Container, wo ihr den Müll entsorgen "
      "könnt. Es ist aber auch völlig in Ordnung, wenn ihr den Abfall in der "
      "Wohnung lässt."),
-    ("Bei Fragen kannst du uns jederzeit über die Airbnb-App kontaktieren "
-     "oder telefonisch unter 0041 76 474 35 00 erreichen.",
-     "Bei Fragen könnt ihr uns jederzeit über die Airbnb-App kontaktieren "
-     "oder telefonisch unter 0041 76 474 35 00 erreichen."),
 ]
+
+#: Schliesst die Nachricht ab, nach dem Teil zur Gästekarte.
+KONTAKT = (
+    "Bei Fragen kannst du uns jederzeit über die Airbnb-App kontaktieren "
+    "oder telefonisch unter 0041 76 474 35 00 erreichen.",
+    "Bei Fragen könnt ihr uns jederzeit über die Airbnb-App kontaktieren "
+    "oder telefonisch unter 0041 76 474 35 00 erreichen.")
+
+
+#: Der Zutritt steht nach dem Parkplatz, also an dieser Stelle der HINWEISE.
+ZUTRITT_NACH = 2
+
+
+def _zutritt(tuercode: str, mehrere: bool) -> str:
+    """Hinweis zum Smartlock. Der Code selbst steht in .env (TUERCODE)."""
+    if mehrere:
+        return (
+            f"Die Tür öffnet ihr mit einem Code, den ihr direkt an der Tür "
+            f"eingebt: {tuercode}. Falls es beim ersten Mal nicht klappt, "
+            "einfach nochmals probieren. Mit demselben Code schliesst ihr die "
+            "Tür von aussen auch wieder ab, von innen genügt der Knopf auf dem "
+            "Smartlock. Der Schlüssel liegt weiterhin in der Box, ist aber nur "
+            "noch für Notfälle gedacht.")
+    return (
+        f"Die Tür öffnest du mit einem Code, den du direkt an der Tür "
+        f"eingibst: {tuercode}. Falls es beim ersten Mal nicht klappt, "
+        "einfach nochmals probieren. Mit demselben Code schliesst du die "
+        "Tür von aussen auch wieder ab, von innen genügt der Knopf auf dem "
+        "Smartlock. Der Schlüssel liegt weiterhin in der Box, ist aber nur "
+        "noch für Notfälle gedacht.")
 
 
 def _kurz(iso: str | None) -> str:
@@ -78,7 +108,7 @@ def _lesbar(name: str) -> str:
 
 def text(vorname: str | None, anreise: str | None, abreise: str | None,
          links: list[tuple[str | None, str]], pdf_url: str | None = None,
-         personen: int | None = None) -> str:
+         personen: int | None = None, tuercode: str | None = None) -> str:
     anrede = vorname or "zusammen"
     von, bis = _kurz(anreise), _kurz(abreise)
     anzahl = personen or max(1, len(links))
@@ -108,7 +138,20 @@ def text(vorname: str | None, anreise: str | None, abreise: str | None,
     z: list[str] = [f"Hallo {anrede}", ""]
     z.append(
         f"Es freut uns, {wen} vom {von} bis {bis} {gaeste} am Thunersee "
-        f"begrüssen zu dürfen. {karte} PanoramaCard Thunersee, um von "
+        f"begrüssen zu dürfen.")
+    z.append("")
+
+    # Zuerst die Wohnung: das braucht der Gast bei der Ankunft.
+    hinweise = [ihr if mehrere else du for du, ihr in HINWEISE]
+    if tuercode:
+        hinweise.insert(ZUTRITT_NACH, _zutritt(tuercode, mehrere))
+    for hinweis in hinweise:
+        z += [hinweis, ""]
+
+    # Danach die Gästekarte.
+    z += ["— — —", ""]
+    z.append(
+        f"{karte} PanoramaCard Thunersee, um von "
         f"den vielfältigen Angeboten sowie der freien Fahrt auf ausgewählten "
         f"Buslinien zu profitieren.")
     z.append("")
@@ -134,8 +177,6 @@ def text(vorname: str | None, anreise: str | None, abreise: str | None,
     z.append(f"{besitz} persönlich und nicht übertragbar.")
 
     z += ["", "— — —", ""]
-    for du, ihr in HINWEISE:
-        z += [ihr if mehrere else du, ""]
-
-    z.append("Liebe Grüsse")
+    z += [KONTAKT[1] if mehrere else KONTAKT[0], ""]
+    z.append("Liebe Grüsse, Isabelle")
     return "\n".join(z)
