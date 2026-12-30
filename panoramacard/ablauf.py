@@ -369,6 +369,15 @@ def lauf(env: dict, db: Ablage, *, trocken: bool = False,
         with Deskline(u, headless=True) as dl:
             dl.login()
             db.setze_merker("deskline_fehlversuche", "0")
+            if dl.mfa_uebersprungen:
+                bericht.problem(
+                    "Deskline: Zwei-Faktor-Authentifizierung einrichten",
+                    "Deskline verlangt nach dem Login die Einrichtung der "
+                    "Zwei-Faktor-Authentifizierung. Der Lauf hat «Vorerst "
+                    "überspringen» geklickt und normal weitergearbeitet.\n\n"
+                    "Das geht nur, solange feratel den Knopf anbietet. Diese "
+                    "Erinnerung kommt bei jedem Lauf mit Deskline-Anmeldung, "
+                    "bis die Einrichtung erledigt ist.")
             for b in offen:
                 try:
                     blatt = melde(dl, db, b, bericht)

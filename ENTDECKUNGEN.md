@@ -20,6 +20,21 @@ ein IIS-404. Sieht wie eine Störung aus, ist aber nur der falsche Einstieg.
 Über `/GRI/de/login` landet man auf
 `/GRI/de/visitorregistrationforms/overview`.
 
+### Nach dem Login kommt die 2FA-Aufforderung
+
+Seit Ende Dezember 2026 hält die Anmeldung auf
+`identity.deskline.net/Account/MfaSecurityEnhancement` an: «Die
+Zwei‑Faktor‑Authentifizierung ist für Ihr Konto erforderlich.» Zwei Knöpfe,
+«Zwei‑Faktor‑Authentifizierung einrichten» und «Vorerst überspringen».
+
+`login()` klickt das Überspringen, der Lauf mailt jedes Mal eine Erinnerung.
+Verschwindet der Knopf, bricht die Anmeldung mit einer klaren Meldung ab —
+einrichten kann die 2FA nur der Gastgeber.
+
+Die Seite trägt den Rückweg als `returnUrl` in der Adresse, ebenso die
+OIDC-Weiterleitungen davor und danach. `login()` misst das Ziel deshalb nur am
+Pfad, nicht an der ganzen URL.
+
 ### Der PLZ-Dialog löscht Felder
 
 Beim Verlassen des PLZ-Felds öffnet Deskline den Dialog

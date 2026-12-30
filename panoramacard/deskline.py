@@ -7,6 +7,7 @@ ausdruecklich verlangt - eine Meldung geht an die Meldebehoerde.
 from __future__ import annotations
 
 import contextlib
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -23,6 +24,13 @@ PLZ_UNBEKANNT = "1111"
 PLZ_PLATZHALTER = (PLZ_UNBEKANNT, "000000")
 TEXT_UNBEKANNT = "unbekannt"
 BEGLEITUNG_VORNAME = "Begleitung v."
+#: Zwischenseite nach dem Login, die zur Einrichtung der 2FA auffordert.
+MFA_SEITE = "/Account/MfaSecurityEnhancement"
+#: Wohin die Anmeldung fuehren darf: ans Ziel oder auf die 2FA-Zwischenseite.
+#: Nur am Pfad gemessen - die Zwischenseite traegt den Rueckweg als returnUrl.
+RE_NACH_LOGIN = re.compile(
+    r"^https://[^/?#]+/[^?#]*(visitorregistrationforms/|"
+    + re.escape(MFA_SEITE.lstrip("/")) + ")")
 
 
 class DesklineFehler(RuntimeError):
@@ -69,6 +77,8 @@ class Deskline:
         self.shots.mkdir(parents=True, exist_ok=True)
         self._pw = None
         self.page: Page | None = None
+        #: Wahr, sobald login() die 2FA-Aufforderung ueberspringen musste.
+        self.mfa_uebersprungen = False
 
     # ---------------------------------------------------------------- Aufbau
     def __enter__(self) -> "Deskline":
@@ -98,12 +108,40 @@ class Deskline:
         p.click("button:has-text('Login')")
         # Nicht auf die Uhr warten, sondern auf das Ziel: der OIDC-Rueckweg
         # laeuft ueber mehrere Weiterleitungen und dauert unterschiedlich lang.
+        # Seit Dezember 2026 schiebt feratel davor die Aufforderung, die
+        # Zwei-Faktor-Authentifizierung einzurichten.
+        try:
+            p.wait_for_url(RE_NACH_LOGIN, timeout=60_000)
+        except Exception as e:
+            raise DesklineFehler(f"Anmeldung fuehrte nach {p.url}") from e
+        if MFA_SEITE in p.url:
+            self._mfa_ueberspringen()
+        p.wait_for_load_state("load", timeout=60_000)
+        p.wait_for_timeout(2000)
+
+    def _mfa_ueberspringen(self) -> None:
+        """Klickt 'Vorerst überspringen' - mit dem Gastgeber so abgemacht.
+
+        Nur genau diesen Knopf. Bietet feratel ihn nicht mehr an, ist die
+        Einrichtung Pflicht geworden, und das kann nur der Gastgeber tun.
+        """
+        p = self.page
+        knopf = p.locator("button:visible:has-text('Vorerst überspringen')")
+        try:
+            knopf.wait_for(timeout=15_000)
+        except Exception as e:
+            raise DesklineFehler(
+                "Deskline verlangt die Zwei-Faktor-Authentifizierung und "
+                "bietet 'Vorerst überspringen' nicht mehr an. Sie muss von "
+                "Hand eingerichtet werden.") from e
+        knopf.click()
+        self.mfa_uebersprungen = True
         try:
             p.wait_for_url("**/visitorregistrationforms/**", timeout=60_000)
         except Exception as e:
-            raise DesklineFehler(f"Anmeldung fuehrte nach {p.url}") from e
-        p.wait_for_load_state("load", timeout=60_000)
-        p.wait_for_timeout(2000)
+            raise DesklineFehler(
+                f"Nach 'Vorerst überspringen' fuehrte die Anmeldung nach "
+                f"{p.url.split('?')[0]}") from e
 
     def oeffne_neumeldung(self) -> None:
         p = self.page
